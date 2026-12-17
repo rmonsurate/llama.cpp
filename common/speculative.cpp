@@ -2764,9 +2764,15 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
             // them, and decoding them would put stale positions into the recurrent draft state.
             auto & d = deferred[seq_id];
             const llama_pos pos_max_dft = llama_memory_seq_pos_max(llama_get_memory(ctx_dft), seq_id);
-            bool reuse = d.n_valid > 0 && d.pos[0] == pos_max_dft + 1;
+            const bool continues = d.n_valid > 0 && d.pos[0] == pos_max_dft + 1;
+            bool reuse = continues;
             for (int32_t k = 0; reuse && k < d.n_valid; ++k) {
                 reuse = d.pos[k] < N && prompt[d.pos[k]] == d.tokens[k];
+            }
+            if (!reuse && continues && d.n_valid <= N && d.pos[d.n_valid - 1] >= N) {
+                // the prompt holds text tokens only, so after an image a position is past its end:
+                // the rows are then the text that closes the prompt
+                reuse = std::equal(d.tokens.begin(), d.tokens.begin() + d.n_valid, prompt.end() - d.n_valid);
             }
             if (reuse) {
                 if (!flush_deferred(seq_id)) {

@@ -548,6 +548,15 @@ struct llama_layer {
 
     // DeepSeek-V4
     struct ggml_tensor * attn_kv_norm = nullptr;
+    // nemochonk: per-layer weights of the residual streams
+    struct ggml_tensor * hc_attn_mix    = nullptr;
+    struct ggml_tensor * hc_attn_read   = nullptr;
+    struct ggml_tensor * hc_attn_write  = nullptr;
+    struct ggml_tensor * hc_moe_read    = nullptr;
+    struct ggml_tensor * hc_ffn_mix     = nullptr;
+    struct ggml_tensor * hc_ffn_read    = nullptr;
+    struct ggml_tensor * hc_ffn_write   = nullptr;
+
     struct ggml_tensor * hc_attn_fn   = nullptr;
     struct ggml_tensor * hc_attn_base = nullptr;
     struct ggml_tensor * hc_attn_scale = nullptr;
@@ -597,6 +606,8 @@ struct llama_layer {
     struct ggml_tensor * ffn_routed_norm = nullptr;
 
     // DSA (deepseek sparse attention)
+    struct ggml_tensor * indexer_q_norm   = nullptr;
+    struct ggml_tensor * indexer_q_norm_b = nullptr;
     struct ggml_tensor * indexer_k_norm   = nullptr;
     struct ggml_tensor * indexer_k_norm_b = nullptr;
     struct ggml_tensor * indexer_proj     = nullptr;
@@ -766,6 +777,7 @@ struct llama_model {
 
     // DeepSeek-V4
     struct ggml_tensor * hc_head_fn    = nullptr;
+    struct ggml_tensor * hc_head_read  = nullptr;
     struct ggml_tensor * hc_head_base  = nullptr;
     struct ggml_tensor * hc_head_scale = nullptr;
 

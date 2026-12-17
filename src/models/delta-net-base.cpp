@@ -536,7 +536,8 @@ ggml_tensor * llm_build_delta_net_base::build_recurrent_attn(
         ggml_tensor *        b,
         ggml_tensor *        s,
         int                  il,
-        ggml_tensor *        state_rows) {
+        ggml_tensor *        state_rows,
+        int64_t              n_upd) {
     const auto * mctx_cur   = inp->mctx;
     const auto   kv_head    = mctx_cur->get_head();
     const uint32_t mem_size = mctx_cur->get_size();
@@ -551,6 +552,8 @@ ggml_tensor * llm_build_delta_net_base::build_recurrent_attn(
     const bool keep = cparams.n_rs_seq > 0;
 
     GGML_ASSERT(state_rows == nullptr || keep); // rows mode is a ring-path optimization
+    GGML_ASSERT(n_upd >= 1 && n_seq_tokens % n_upd == 0);
+    GGML_ASSERT(n_upd == 1 || state_rows == nullptr);
 
     if (!keep) {
         auto attn_out = build_delta_net(q, k, v, g, b, s, il);
@@ -568,13 +571,14 @@ ggml_tensor * llm_build_delta_net_base::build_recurrent_attn(
     }
 
     const int64_t D = S_v * S_v * H_v;
-    const int64_t K = cparams.n_rs_seq + 1;
+    // a token is n_upd updates (q->ne[2] counts updates): the op keeps a snapshot per update, the cache one per token
+    const int64_t K = (int64_t) cparams.n_rs_seq*n_upd + 1;
 
     if (inp->s_rpl_ctrl) {
         // ARC-LAB: rollback by replay (independent implementation of the technique described by llamADALL). One
         // base state in plane 0 plus the update records of the last K-1 tokens in plane 1 (two banks: this pass
         // reads one, its records go to the other) instead of K snapshot planes; see ggml_gated_delta_net_replay.
-        GGML_ASSERT(state_rows == nullptr && n_seqs == 1 && g->ne[0] == 1);
+        GGML_ASSERT(state_rows == nullptr && n_seqs == 1 && g->ne[0] == 1 && n_upd == 1);
         // the memory allocates S with planes 0 and 1 only in replay mode (llama_memory_recurrent::rpl)
         GGML_ASSERT(ssm_states_all->ne[1] == 2 * (int64_t) mem_size);
         const int64_t R        = H_v * (2 * S_v + 1);
@@ -648,7 +652,7 @@ ggml_tensor * llm_build_delta_net_base::build_recurrent_attn(
     const size_t row_size = hparams.n_embd_s() * ggml_element_size(ssm_states_all);
 
     // op writes the last min(n_seq_tokens, K) snapshots; trailing slots are left unwritten
-    const int64_t n_written = std::min<int64_t>(n_seq_tokens, K);
+    const int64_t n_written = std::min<int64_t>(n_seq_tokens/n_upd, (int64_t) cparams.n_rs_seq + 1);
 
     if (state_rows) {
         // rows mode: scatter the compact snapshot region [D, n_written*n_seqs]
@@ -672,7 +676,7 @@ ggml_tensor * llm_build_delta_net_base::build_recurrent_attn(
     ggml_tensor * src = ggml_view_3d(ctx0, gdn_out,
         D, n_seqs, n_written,
         ggml_row_size(gdn_out->type, D),
-        ggml_row_size(gdn_out->type, state_size_per_snap),
+        ggml_row_size(gdn_out->type, state_size_per_snap*n_upd),
         ggml_row_size(gdn_out->type, attn_score_elems));
 
     ggml_tensor * dst = ggml_view_3d(ctx0, ssm_states_all,
